@@ -1,17 +1,21 @@
-# Small OHCI SARIF
+# Small Klever SARIF fixtures
 
-`ohci-small.sarif` is the unmodified JSON data produced by Klever commit
-`ce25e4f00`, using `tests/sarif-converter/ohci-small` and `sarif_converter_2`.
-Only whitespace is compacted (one TFL per line). It embeds the three short C
-files and contains 28 TFLs across the global flow and two threads. It is a
-synthetic OHCI-inspired scenario, not a Linux verification result.
+Both fixtures were generated with Klever commit `1de3ee2ff` and
+`sarif_converter_2`. The commands below use the current Klever fixture paths.
+Only whitespace is compacted (one TFL per line). The fixtures
+embed short C files and are synthetic scenarios, not Linux verification results.
 
-Core and React tests load a fresh copy through `ohci-small.ts`. They exercise
-hierarchy, default/collapsed/reopened projection, all four note levels, original
-indexes, embedded-source navigation data, thread gutters and real header
-selection. `npm test` requires neither Python nor a Klever checkout.
+- `ohci-small.sarif`: 29 TFLs across the global flow and two threads. It
+  exercises hierarchy, visibility, relative annotation links, all four note
+  levels, embedded source and header selection.
+- `net-usb-rtl8150-small.sarif`: 26 TFLs across the global flow and three
+  threads. It exercises replay of `1 → 2 → 3 → 2`, including the resume
+  location and switch visibility under closed ancestors.
 
-The standalone demo imports the same `.sarif` file as text through Vite (not
+Core and React tests load fresh copies through `trace-fixture.ts`.
+`npm test` requires neither Python nor a Klever checkout.
+
+The standalone demo imports the OHCI `.sarif` file as text through Vite (not
 the Node-only `loadOhci()` helper). Run `npm run build` followed by `npm run demo`
 to explore it; selecting a header or step shows its embedded C source with the
 corresponding line highlighted.
@@ -29,9 +33,19 @@ python3 -m klever.core.vrp.et.sarif_converter_2 \
     --witness /tmp/opencode/ohci-small/witness.graphml \
     --source-dir /tmp/opencode/ohci-small \
     --output /tmp/opencode/ohci-small/result.sarif
+
+python3 tests/sarif-converter/net-usb-rtl8150-small/build_witness.py \
+    --output-dir /tmp/opencode/net-usb-rtl8150-small
+python3 -m klever.core.vrp.et.sarif_converter_2 \
+    --witness /tmp/opencode/net-usb-rtl8150-small/witness.graphml \
+    --source-dir /tmp/opencode/net-usb-rtl8150-small \
+    --output /tmp/opencode/net-usb-rtl8150-small/result.sarif \
+    --rule-id 'concurrency safety' \
+    --program-fragment 'drivers/net/usb/rtl8150.ko' \
+    --result-properties '{"optionals": {"Declaration": "struct urb (?.complete)", "Refinement-status": "Confirmed"}}'
 ```
 
-Replace `tests/fixtures/ohci-small.sarif` in this repository with that output
+Replace the corresponding `tests/fixtures/*.sarif` file with the output
 (whitespace is immaterial), update the provenance above, then run:
 
 ```sh

@@ -2,13 +2,13 @@
 // Licensed under the MIT License.
 
 import assert from 'assert';
-import {buildThreadTraceRows, parseTraceHeaders, traceImportance} from './index';
-import {loadOhci} from '../../../tests/fixtures/ohci-small';
+import {buildThreadTraceRows, parseTraceHeaders, resolveTraceSourceIndexes, traceImportance} from './index';
+import {loadOhci} from '../../../tests/fixtures/trace-fixture';
 
 describe('Small OHCI SARIF projection', () => {
     it('reconstructs the converter output hierarchy and source-note associations', () => {
         const {flows, artifacts} = loadOhci();
-        assert.deepStrictEqual(flows.map(flow => [flow.id, flow.locations.length]), [['global', 2], ['1', 7], ['2', 19]]);
+        assert.deepStrictEqual(flows.map(flow => [flow.id, flow.locations.length]), [['global', 2], ['1', 8], ['2', 19]]);
         assert.deepStrictEqual(artifacts.map(artifact => artifact.location.uri), ['emg-wrappers.c', 'emg-model.c', 'ohci-spear.c']);
         const scopes = flows.map(flow => parseTraceHeaders(flow.locations)!);
         assert.deepStrictEqual(scopes.map(list => list.length), [1, 3, 7]);
@@ -20,8 +20,8 @@ describe('Small OHCI SARIF projection', () => {
         assert.strictEqual(scopes[1][2].relevant, false);
         assert.strictEqual(scopes[2][2].relevant, true);
         const steps = flows[2].locations;
-        assert.deepStrictEqual([steps[5].properties!.sourceStepIndex, steps[6].properties!.sourceStepIndex], [4, 4]);
-        assert.deepStrictEqual([steps[9].properties!.sourceStepIndex, steps[11].properties!.sourceStepIndex], [10, 10]);
+        const targets = resolveTraceSourceIndexes(steps);
+        assert.deepStrictEqual([targets[5], targets[6], targets[9], targets[11]], [4, 4, 10, 10]);
         assert.deepStrictEqual(steps[8].kinds, ['declaration', 'note']);
         assert.strictEqual(steps[8].location.physicalLocation!.region.snippet!.text, 'int clock = 0;');
         const notes = flows.flatMap(flow => flow.locations)
@@ -37,7 +37,7 @@ describe('Small OHCI SARIF projection', () => {
         const before = JSON.stringify(sarif);
         const rows = buildThreadTraceRows(flows, logicalLocations, new Map(), new Set(), false);
         assert.deepStrictEqual(rows.map(row => `${row.flowIndex}:${'type' in row.item ? row.item.type : 'flat'}:${'index' in row.item ? row.item.index : '?'}`), [
-            '0:scope:0', '1:scope:0', '2:scope:0', '2:scope:1', '2:scope:3', '2:scope:4',
+            '0:scope:0', '1:scope:0', '1:scope:1', '1:scope:3', '1:step:7', '2:scope:0', '2:scope:1', '2:scope:3', '2:scope:4',
             '2:step:6', '2:scope:7', '2:step:9', '2:step:10', '2:scope:12', '2:scope:13', '2:step:17', '2:step:18',
         ]);
         for (const row of rows) {
@@ -64,7 +64,7 @@ describe('Small OHCI SARIF projection', () => {
         flows.forEach((flow, flowIndex) => parseTraceHeaders(flow.locations)!
             .forEach(scope => expansion.set(`${flowIndex}:${scope.id}`, true)));
         const rows = buildThreadTraceRows(flows, [], expansion, new Set(), false);
-        assert.strictEqual(rows.length, 28);
+        assert.strictEqual(rows.length, 29);
         flows.forEach((flow, flowIndex) => {
             assert.deepStrictEqual(rows.filter(row => row.flowIndex === flowIndex)
                 .map(row => 'index' in row.item ? row.item.index : -1), flow.locations.map((_, index) => index));

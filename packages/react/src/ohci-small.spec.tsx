@@ -4,10 +4,10 @@
 import assert from 'assert';
 import * as React from 'react';
 import {TraceTree} from './index';
-import {loadOhci, OhciStep} from '../../../tests/fixtures/ohci-small';
+import {loadOhci, FixtureStep} from '../../../tests/fixtures/trace-fixture';
 const renderer = require('react-test-renderer');
 
-function details(step: OhciStep) {
+function details(step: FixtureStep) {
     const physical = step.location.physicalLocation;
     return {message: step.location.message?.text ?? physical?.region.snippet?.text,
         file: physical?.artifactLocation.uri, line: physical?.region.startLine};
@@ -24,11 +24,11 @@ describe('Small OHCI SARIF React integration', () => {
         const view = renderer.create(<TraceTree flows={flows} getStepDetails={details} />);
         try {
             const rows = view.root.findAll((node: any) => node.type === 'div' && /^rtt-row\b/.test(node.props.className));
-            assert.strictEqual(rows.length, 14);
-            assert.deepStrictEqual(rows.slice(0, 3).map((row: any) => row.props.style), [
+            assert.strictEqual(rows.length, 17);
+            assert.deepStrictEqual([rows[0], rows[1], rows[5]].map((row: any) => row.props.style), [
                 {}, {marginLeft: 8, borderLeft: '3px solid #5f54cb'}, {marginLeft: 16, borderLeft: '3px solid #85ff47'},
             ]);
-            assert.ok(rows.slice(2).every((row: any) => row.props.style.borderLeft === '3px solid #85ff47'));
+            assert.ok(rows.slice(5).every((row: any) => row.props.style.borderLeft === '3px solid #85ff47'));
             for (const label of ['Step 5: ohci_probe', 'Step 7: Driver probe entered', 'Step 10: Clock must be enabled',
                 'Step 18: Clock remains enabled on probe failure', 'Step 19: __VERIFIER_error();']) {
                 assert.strictEqual(view.root.findAllByProps({'aria-label': label}).length, 1);
@@ -36,13 +36,13 @@ describe('Small OHCI SARIF React integration', () => {
             assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 6: Probe entry detail'}).length, 0);
             assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 9: Clock starts disabled'}).length, 0);
             assert.strictEqual(view.root.findByProps({className: 'rtt-toolbar'}).findByType('span').children.join(''),
-                '14 visible steps across 3 threads');
+                '17 visible steps across 3 threads');
         } finally { view.unmount(); }
     });
 
     it('selects actual headers, hidden declarations and violation source with original indexes', () => {
         const {flows, artifacts} = loadOhci();
-        const selected: Array<{step: OhciStep; flowIndex: number; stepIndex: number}> = [];
+        const selected: Array<{step: FixtureStep; flowIndex: number; stepIndex: number}> = [];
         const view = renderer.create(<TraceTree flows={flows} getStepDetails={details}
             onSelectStep={(step, flowIndex, stepIndex) => selected.push({step, flowIndex, stepIndex})} />);
         try {
@@ -52,7 +52,7 @@ describe('Small OHCI SARIF React integration', () => {
             toolbar(view, 'Expand all');
             assert.strictEqual(selected.length, 1); // Disclosure never activates a source location.
             assert.strictEqual(view.root.findByProps({className: 'rtt-toolbar'}).findByType('span').children.join(''),
-                '28 visible steps across 3 threads');
+                '29 visible steps across 3 threads');
             click('Step 9: Clock starts disabled');
             click('Step 19: __VERIFIER_error();');
             assert.deepStrictEqual(selected.map(item => [item.flowIndex, item.stepIndex]), [[2, 4], [2, 8], [2, 18]]);

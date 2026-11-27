@@ -25,4 +25,5 @@
 .rtt-essential { font-weight: bold; }
 .rtt-essential .rtt-number { color: var(--vscode-editor-background, #fff); background: var(--vscode-problemsWarningIcon-foreground, #a66); }
 .rtt-unimportant { color: var(--vscode-disabledForeground, #999); }
+.rtt-thread-switch { color: var(--vscode-textLink-foreground, #0563c1); font-style: italic; }
 .rtt-empty { padding: 12px 22px; color: var(--vscode-descriptionForeground, #777); }

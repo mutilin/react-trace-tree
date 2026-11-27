@@ -36,6 +36,14 @@ export function traceImportance(location: TraceStep): TraceImportance {
     return location.importance ?? 'important';
 }
 
+export function isThreadSwitch(step: TraceStep): boolean {
+    return step.kinds?.length === 1 && step.kinds[0] === 'threadSwitch';
+}
+
+function canCollapseStep(step: TraceStep): boolean {
+    return !isThreadSwitch(step) && traceImportance(step) === 'unimportant';
+}
+
 export function isCollapsedTraceGroup<T extends TraceStep>(item: TraceItem<T> | ScopedTraceRow<T>): item is CollapsedTraceGroup<T> {
     return (item as CollapsedTraceGroup<T>).type === 'collapsed';
 }
@@ -75,14 +83,14 @@ export function buildTraceItems<T extends TraceStep>(
 
     const items: TraceItem<T>[] = [];
     for (let index = 0; index < locations.length;) {
-        if (traceImportance(locations[index]) !== 'unimportant') {
+        if (!canCollapseStep(locations[index])) {
             items.push(locations[index]);
             index++;
             continue;
         }
 
         const startIndex = index;
-        while (index < locations.length && traceImportance(locations[index]) === 'unimportant') {
+        while (index < locations.length && canCollapseStep(locations[index])) {
             index++;
         }
         const endIndex = index - 1;
@@ -135,10 +143,60 @@ export interface ThreadTraceRow<T extends TraceStep = TraceStep> {
     baseNestingLevel: number;
 }
 
+function isSwitchRow<T extends TraceStep>({item}: ThreadTraceRow<T>): boolean {
+    if (isCollapsedTraceGroup(item)) return false;
+    return isThreadSwitch('type' in item ? item.location : item);
+}
+
+/** Replay complete switch chains, never reordering a thread's own locations. */
+function replayThreadRows<T extends TraceStep>(flows: TraceFlow<T>[], rows: ThreadTraceRow<T>[][]) {
+    const ids = new Map<string, number>();
+    const locations = flows.map(flow => flow.locations ?? []);
+    const start = flows.findIndex((flow, index) => flow.id !== 'global' && locations[index].length > 0);
+    if (start < 0 || !locations.some(steps => steps.some(isThreadSwitch))) return undefined;
+    for (let index = 0; index < flows.length; index++) {
+        const id = flows[index].id;
+        if (id === undefined || id === 'global') continue;
+        if (ids.has(id)) return undefined;
+        ids.set(id, index);
+    }
+
+    const positions = flows.map(() => 0);
+    const rowPositions = flows.map(() => 0);
+    const ordered = rows.flatMap((items, index) => flows[index].id === 'global' ? items : []);
+    let current = start;
+    while (positions[current] < locations[current].length) {
+        const steps = locations[current];
+        let marker = positions[current];
+        while (marker < steps.length && !isThreadSwitch(steps[marker])) marker++;
+        if (marker === steps.length) {
+            positions[current] = steps.length;
+            const projected = rows[current];
+            for (let index = rowPositions[current]; index < projected.length; index++) ordered.push(projected[index]);
+            break;
+        }
+        positions[current] = marker + 1;
+        const targetId = steps[marker].properties?.targetThreadId;
+        const target = typeof targetId === 'string' ? ids.get(targetId) : undefined;
+        if (target === undefined || target === current || positions[target] >= locations[target].length) return undefined;
+        // Projection always keeps switch rows, even inside a closed scope.
+        const projected = rows[current];
+        let row: ThreadTraceRow<T> | undefined;
+        do {
+            row = projected[rowPositions[current]++];
+            if (!row) return undefined;
+            ordered.push(row);
+        } while (!isSwitchRow(row));
+        current = target;
+    }
+    return flows.every((flow, index) => flow.id === 'global' || positions[index] === locations[index].length)
+        ? ordered : undefined;
+}
+
 /** Build one ordered list while keeping each flow's scope and nesting independent. */
 export function buildThreadTraceRows<T extends TraceStep>(flows: TraceFlow<T>[], logicalLocations: TraceLogicalLocation[],
     expandedScopes: ReadonlyMap<string, boolean>, expandedGroups: ReadonlySet<string>, showAll: boolean): ThreadTraceRow<T>[] {
-    return flows.reduce<ThreadTraceRow<T>[]>((rows, flow, flowIndex) => {
+    const rows = flows.map((flow, flowIndex) => {
         const locations = flow.locations ?? [];
         const scopes = parseTraceHeaders(locations);
         const expansion = new Map<string, boolean>();
@@ -152,9 +210,9 @@ export function buildThreadTraceRows<T extends TraceStep>(flows: TraceFlow<T>[],
         const items: Array<TraceItem<T> | ScopedTraceRow<T>> = scopes ? projectScopedTrace(locations, scopes, logicalLocations, expansion) :
             buildTraceItems(locations, showAll, groups);
         const baseNestingLevel = traceBaseNestingLevel(locations);
-        rows.push(...items.map(item => ({flowIndex, flowId: flow.id, item, locations, baseNestingLevel})));
-        return rows;
-    }, []);
+        return items.map(item => ({flowIndex, flowId: flow.id, item, locations, baseNestingLevel}));
+    });
+    return replayThreadRows(flows, rows) ?? rows.flat();
 }
 
 /** Parse preorder headers; IDs are flow-local TFL indexes and ends are exclusive.
@@ -193,6 +251,36 @@ function noteIsRelevant(location: TraceStep): boolean {
     return !!location.kinds?.includes('note') && traceImportance(location) !== 'unimportant';
 }
 
+function isStandaloneAnnotation(step: TraceStep): boolean {
+    return step.kinds?.length === 1 && (step.kinds[0] === 'note' || step.kinds[0] === 'assumption');
+}
+
+/** Resolve relative annotations in the raw flow, before any visibility filtering. */
+export function resolveTraceSourceIndexes(locations: TraceStep[]): Array<number | undefined> {
+    const targets: Array<number | undefined> = locations.map(step => {
+        const index = step.properties?.sourceStepIndex;
+        return Number.isInteger(index) && index >= 0 && index < locations.length ? index : undefined;
+    });
+    for (let start = 0; start < locations.length;) {
+        if (!isStandaloneAnnotation(locations[start])) {
+            start++;
+            continue;
+        }
+        let end = start + 1;
+        while (end < locations.length && isStandaloneAnnotation(locations[end])) end++;
+        for (let index = start; index < end; index++) {
+            const properties = locations[index].properties;
+            if (properties?.sourceStepIndex !== undefined) continue;
+            const candidate = properties?.refToPrevious === true ? start - 1 : end;
+            if (candidate >= 0 && candidate < locations.length && !isThreadSwitch(locations[candidate])) {
+                targets[index] = candidate;
+            }
+        }
+        start = end;
+    }
+    return targets;
+}
+
 function scopeLabel(scope: TraceScope, locations: TraceStep[]): string {
     return locations[scope.startIndex]?.location?.message?.text ||
         (scope.kind === 'declarations' ? 'Declarations' : scope.kind);
@@ -208,6 +296,7 @@ export function projectScopedTrace<T extends TraceStep>(
     const defaultOpen = new Set<string>();
     const showOnCollapse = new Set<string>();
     const sourcesWithVitalNotes = new Set<number>();
+    const sourceIndexes = resolveTraceSourceIndexes(locations);
 
     // Bridge opens the path to relevant action headers and vital notes. When
     // manually closed, preserve those rows and their ancestor headers.
@@ -229,10 +318,10 @@ export function projectScopedTrace<T extends TraceStep>(
     for (let index = 0; index < locations.length; index++) {
         while (notePath.length && index >= notePath[notePath.length - 1].endIndex) notePath.pop();
         notePath.push(...(headers.get(index) || []));
-        if (!noteIsRelevant(locations[index])) continue;
-        const sourceIndex = locations[index].properties?.sourceStepIndex;
-        if (typeof sourceIndex === 'number' && Number.isInteger(sourceIndex) &&
-            sourceIndex >= 0 && sourceIndex < locations.length) sourcesWithVitalNotes.add(sourceIndex);
+        const step = locations[index];
+        if (!noteIsRelevant(step) && !isThreadSwitch(step)) continue;
+        const sourceIndex = sourceIndexes[index];
+        if (sourceIndex !== undefined) sourcesWithVitalNotes.add(sourceIndex);
         markPath(notePath[notePath.length - 1], true);
     }
 
@@ -260,7 +349,7 @@ export function projectScopedTrace<T extends TraceStep>(
         if (headerStepIndexes.has(index)) continue;
         const pathOpen = pathIsOpen(active);
         const explicitlyOpen = active.some(scope => expansion.get(scope.id) === true);
-        if (noteIsRelevant(locations[index]) || (pathOpen &&
+        if (isThreadSwitch(locations[index]) || noteIsRelevant(locations[index]) || (pathOpen &&
             (explicitlyOpen || sourcesWithVitalNotes.has(index) || !active.length))) {
             rows.push({type: 'step', index, location: locations[index]});
         }

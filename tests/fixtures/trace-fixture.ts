@@ -5,7 +5,7 @@ import {readFileSync} from 'fs';
 import {join} from 'path';
 import {TraceFlow, TraceStep, TraceLogicalLocation} from '../../packages/core/src';
 
-export interface OhciStep extends TraceStep {
+export interface FixtureStep extends TraceStep {
     location: NonNullable<TraceStep['location']> & {
         physicalLocation?: {
             artifactLocation: {uri: string; index: number};
@@ -15,13 +15,15 @@ export interface OhciStep extends TraceStep {
 }
 
 /** Fresh data per test: no Python, sibling repository or external file access. */
-export function loadOhci() {
-    const sarif = JSON.parse(readFileSync(join(__dirname, 'ohci-small.sarif'), 'utf8'));
+export function loadTraceFixture(name: 'ohci-small' | 'net-usb-rtl8150-small') {
+    const sarif = JSON.parse(readFileSync(join(__dirname, `${name}.sarif`), 'utf8'));
     const run = sarif.runs[0];
     return {
         sarif,
-        flows: run.results[0].codeFlows[0].threadFlows as TraceFlow<OhciStep>[],
+        flows: run.results[0].codeFlows[0].threadFlows as TraceFlow<FixtureStep>[],
         logicalLocations: run.logicalLocations as TraceLogicalLocation[],
         artifacts: run.artifacts as Array<{location: {uri: string}; contents: {text: string}}>,
     };
 }
+
+export const loadOhci = () => loadTraceFixture('ohci-small');

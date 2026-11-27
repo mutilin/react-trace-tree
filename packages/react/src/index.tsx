@@ -3,7 +3,7 @@
 
 import * as React from 'react';
 import {
-    buildThreadTraceRows, defaultTraceThreadIndex, isCollapsedTraceGroup, parseTraceHeaders,
+    buildThreadTraceRows, defaultTraceThreadIndex, isCollapsedTraceGroup, isThreadSwitch, parseTraceHeaders,
     TraceFlow, TraceScope, TraceStep, ThreadTraceRow,
     traceImportance, traceNestingDepth,
 } from '@mutilin/trace-tree-core';
@@ -117,8 +117,12 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
         const key = `${flowIndex}:step:${stepIndex}`;
         const details: StepDetails = {message: step.location?.message?.text, ...this.props.getStepDetails?.(step)};
         const depth = traceNestingDepth(step, baseNestingLevel);
-        return <div className={`rtt-row rtt-step rtt-${traceImportance(step)}${(this.props.selection ?? this.state.selectedKey) === key ? ' rtt-selected' : ''}`}
-            style={gutter} key={key} tabIndex={0} role="button" aria-label={`Step ${stepIndex + 1}: ${details.message ?? '—'}`}
+        const switchStep = isThreadSwitch(step);
+        const target = step.properties?.targetThreadId;
+        const label = details.message ?? step.location?.message?.text ??
+            (switchStep && typeof target === 'string' ? `Switch to thread ${target}` : '—');
+        return <div className={`rtt-row rtt-step rtt-${traceImportance(step)}${switchStep ? ' rtt-thread-switch' : ''}${(this.props.selection ?? this.state.selectedKey) === key ? ' rtt-selected' : ''}`}
+            style={gutter} key={key} tabIndex={0} role="button" aria-label={`Step ${stepIndex + 1}: ${label}`}
             onClick={() => this.selectStep(step, flowIndex, stepIndex, key)}
             onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -126,10 +130,10 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
                     this.selectStep(step, flowIndex, stepIndex, key);
                 }
             }}>
-            <div className="rtt-main" title={`Step ${stepIndex + 1}: ${details.message ?? '—'}`}>
+            <div className="rtt-main" title={`Step ${stepIndex + 1}: ${label}`}>
                 <span className="rtt-indent" style={{width: depth * 16}} />
                 <span className="rtt-number">{stepIndex + 1}</span>
-                <span className="rtt-text">{details.message ?? '—'}</span>
+                <span className="rtt-text">{label}</span>
                 {step.kinds?.map(kind => <span className="rtt-kind" key={kind}>{kind}</span>)}
             </div>
             <div className="rtt-file">{details.file ?? '—'}</div>
@@ -151,7 +155,8 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
         const rows = buildThreadTraceRows(flows, [], expandedScopes, expandedGroups, showAll);
         const scopes = flows.map(flow => parseTraceHeaders(flow.locations));
         const unimportantCount = flows.reduce((count, flow, index) => count +
-            (scopes[index] ? 0 : flow.locations.filter(step => traceImportance(step) === 'unimportant').length), 0);
+            (scopes[index] ? 0 : flow.locations.filter(step => !isThreadSwitch(step) &&
+                traceImportance(step) === 'unimportant').length), 0);
         const visibleSteps = rows.filter(row => !isCollapsedTraceGroup(row.item)).length;
         return <div className={`rtt-tree${className ? ` ${className}` : ''}`}>
             <div className="rtt-toolbar">

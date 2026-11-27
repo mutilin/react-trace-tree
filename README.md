@@ -1,8 +1,8 @@
 # React Trace Tree
 
 A reusable header-based trace viewer that may be used in results visualizers
-such as SARIF VS Code and CodeChecker. It shows thread flows sequentially with
-colored gutters and preserves relevant actions and vital notes beneath
+such as SARIF VS Code and CodeChecker. It uses colored gutters to distinguish
+threads and preserves relevant actions, vital notes and thread switches beneath
 collapsed ancestors. No dependency on react-arborist.
 
 This repository contains two packages:
@@ -109,8 +109,11 @@ header importance does not propagate to its children or force its body open.
 When `noteLevel` is absent, the viewer recognizes a vital note through
 `kinds` containing `"note"` and importance other than `"unimportant"`.
 
-`properties.sourceStepIndex` associates a separate note or assumption with a
-source TFL in the **same flow**, not with a visible-row number:
+`properties.refToPrevious` links a standalone note or assumption to a source
+TFL in the **same flow**, before visibility filtering. Scan backward for
+`true` and forward for `false` or omission, skipping standalone notes and
+assumptions. A combined source/note row is a valid target. The viewer still
+accepts older traces with explicit `properties.sourceStepIndex` links.
 
 - Function-entry notes follow their merged entry/header as children at the
   next level and point backward to it. Call assumptions follow the notes.
@@ -145,10 +148,26 @@ Projected header rows contain the actual TFL in `location` and its original
 array position in `index`. Expansion keys passed to `buildThreadTraceRows`
 are `flowIndex:headerIndex`. The React component owns the expansion state.
 
-Flows are rendered sequentially, with independent nesting and colored thread
-gutters; the flow with `id: "global"` has no gutter. This ordering does not
-reconstruct cross-thread execution interleaving. Ordinary flat SARIF flows
-instead collapse consecutive unimportant steps into expandable ranges.
+The global declarations flow (`id: "global"`) is shown first during replay
+and has no gutter. With `kinds: ["threadSwitch"]` and
+`properties.targetThreadId`, the viewer follows the recorded transitions
+starting at the first nonempty, non-global flow. It keeps a cursor for each
+thread, so returning to a thread resumes it at its next unread TFL. Switch
+rows stay visible even in closed scopes. Nesting, expansion, gutters and
+selection indexes still belong to the original flow.
+
+For a round trip such as `USB worker → NET worker → USB worker`, collapsing
+the USB function hides its ordinary steps both before the switch and after
+it resumes. Both switch markers stay visible, and the NET worker keeps its
+own expansion state. Reopening the USB function restores its ordinary steps
+on both sides of the NET segment without expanding, collapsing, or duplicating
+the NET worker. A thread switch does not make the destination thread a child
+of the outgoing function.
+
+Traces without markers, or with invalid or incomplete switch chains, display
+flows in their original order. The viewer does not infer switches from
+`executionOrder` or from the end of a flow. Ordinary flat SARIF flows still
+collapse consecutive unimportant steps into expandable ranges.
 
 ## Usage
 
