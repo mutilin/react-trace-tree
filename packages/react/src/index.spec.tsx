@@ -35,6 +35,22 @@ describe('TraceTree', () => {
         assert.ok(!html.includes('Show full trace'));
     });
 
+    it('shows only filenames and available coordinates while keeping the full path in a tooltip', () => {
+        const path = '/workspace/long/directory/bashline.c';
+        const windowsPath = 'C:\\workspace\\other\\usb.c';
+        const view = renderer.create(<TraceTree flows={scoped}
+            getStepDetails={step => step === scoped[0].locations[0]
+                ? {file: path, line: 3893, column: 23}
+                : {file: windowsPath, line: 8}} />);
+        const label = (title: string) => view.root.findByProps({className: 'rtt-file', title})
+            .findAllByType('span').map((node: any) => node.children.join('')).join('');
+        try {
+            assert.strictEqual(label(path), 'bashline.c:[3893:23]');
+            renderer.act(() => view.root.findByProps({'aria-label': 'Expand Function header'}).props.onClick());
+            assert.strictEqual(label(windowsPath), 'usb.c:[8]');
+        } finally { view.unmount(); }
+    });
+
     it('separates disclosure from selection and preserves original header and body indexes', () => {
         const selected: unknown[] = [];
         const nodes: unknown[] = [];

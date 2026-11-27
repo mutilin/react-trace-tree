@@ -17,6 +17,18 @@ export interface StepDetails {
     column?: number;
 }
 
+function sourceLabel(details?: StepDetails) {
+    const file = details?.file;
+    const filename = file && (file.split(/[\\/]/).pop() || file);
+    const position = details?.line === undefined ? undefined :
+        `[${details.line}${details.column === undefined ? '' : `:${details.column}`}]`;
+    return <div className="rtt-file" title={file}>
+        {filename && <span className="rtt-filename">{filename}</span>}
+        {position && <span className="rtt-line">{filename ? ':' : ''}{position}</span>}
+        {!filename && !position && '—'}
+    </div>;
+}
+
 export interface TraceNode<T extends TraceStep> {
     id: string;
     data: T;
@@ -93,8 +105,7 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
                         aria-label={`Step ${item.index + 1}: ${item.label}`}
                         onClick={() => this.selectStep(item.location, flowIndex, item.index, key)}>{item.label}</button>
                 </div>
-                <div className="rtt-file">{details?.file ?? '—'}</div>
-                <div className="rtt-line">{details?.line === undefined ? '—' : `${details.line}:${details.column ?? 1}`}</div>
+                {sourceLabel(details)}
             </div>;
         }
         if (isCollapsedTraceGroup(item)) {
@@ -136,8 +147,7 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
                 <span className="rtt-text">{label}</span>
                 {step.kinds?.map(kind => <span className="rtt-kind" key={kind}>{kind}</span>)}
             </div>
-            <div className="rtt-file">{details.file ?? '—'}</div>
-            <div className="rtt-line">{details.line === undefined ? '—' : `${details.line}:${details.column ?? 1}`}</div>
+            {sourceLabel(details)}
         </div>;
     }
 

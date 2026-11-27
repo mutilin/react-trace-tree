@@ -200,6 +200,13 @@ callbacks as ordinary steps. Header rows are included in the visible-step count.
 Rendering is controlled by React; editor navigation is supplied by the caller.
 The optional `getStepDetails` callback provides file, line, column, and message
 labels when these cannot be read directly from a step.
+Source labels show only the filename and available coordinates (for example,
+`bashline.c:[3893:23]` or `bashline.c:[3893]`). The tooltip shows the full path.
+
+**TODO:** When distinct files have the same name, show the shortest unique
+directory suffix (for example, `host/usb.c` and `gadget/usb.c`). Compute
+suffixes once per trace from the distinct paths using a reversed path trie.
+Keep the full path in the tooltip and for navigation.
 
 ## Development and demo
 
