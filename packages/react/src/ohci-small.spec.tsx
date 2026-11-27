@@ -29,6 +29,9 @@ describe('Small OHCI SARIF React integration', () => {
                 {}, {marginLeft: 8, borderLeft: '3px solid #5f54cb'}, {marginLeft: 16, borderLeft: '3px solid #85ff47'},
             ]);
             assert.ok(rows.slice(5).every((row: any) => row.props.style.borderLeft === '3px solid #85ff47'));
+            const action = view.root.findByProps({'aria-label': 'Step 4: Probe OHCI controller'});
+            assert.ok(action.props.className.includes('rtt-relevant'));
+            assert.strictEqual(view.root.findAllByType('span').some((node: any) => node.children.includes('relevant')), false);
             for (const label of ['Step 5: ohci_probe', 'Step 7: Driver probe entered', 'Step 10: Clock must be enabled',
                 'Step 18: Clock remains enabled on probe failure', 'Step 19: __VERIFIER_error();']) {
                 assert.strictEqual(view.root.findAllByProps({'aria-label': label}).length, 1);

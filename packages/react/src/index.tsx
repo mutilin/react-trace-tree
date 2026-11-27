@@ -89,9 +89,9 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
                         <span aria-hidden="true">{item.open ? '▾' : '▸'}</span>
                     </button>
                     <span className="rtt-number">{item.index + 1}</span>
-                    <button type="button" className="rtt-header-label" aria-label={`Step ${item.index + 1}: ${item.label}`}
+                    <button type="button" className={`rtt-header-label${item.scope.relevant ? ' rtt-relevant' : ''}`}
+                        aria-label={`Step ${item.index + 1}: ${item.label}`}
                         onClick={() => this.selectStep(item.location, flowIndex, item.index, key)}>{item.label}</button>
-                    {item.scope.relevant && <span className="rtt-relevant">relevant</span>}
                 </div>
                 <div className="rtt-file">{details?.file ?? '—'}</div>
                 <div className="rtt-line">{details?.line === undefined ? '—' : `${details.line}:${details.column ?? 1}`}</div>
