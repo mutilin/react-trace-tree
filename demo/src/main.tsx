@@ -3,20 +3,22 @@ import * as ReactDOM from 'react-dom';
 import { TraceTree } from '@mutilin/react-trace-tree';
 import {getEmbeddedSource, getStepDetails} from './sarif';
 import type {SarifLog, SarifTraceStep} from './sarif';
-import ohciSarif from '../../tests/fixtures/ohci-small.sarif?raw';
+import demoSarif from '../../tests/fixtures/ohci-small.sarif?raw';
 import '@mutilin/react-trace-tree/dist/style.css';
 
-const log: SarifLog = JSON.parse(ohciSarif);
+const log: SarifLog = JSON.parse(demoSarif);
 const run = log.runs[0] ?? {};
 const result = run.results?.[0];
 const flows = result?.codeFlows?.[0]?.threadFlows ?? [];
 const artifacts = run.artifacts ?? [];
+const fragment = result?.properties?.programFragment;
+const title = typeof fragment === 'string' && fragment.trim() ? `React Trace Tree — ${fragment}` : 'React Trace Tree';
 
 function App() {
     const [selection, setSelection] = React.useState<{step: SarifTraceStep; flowIndex: number; stepIndex: number}>();
     const source = selection && getEmbeddedSource(selection.step, artifacts);
     return <main style={{maxWidth: 1100, margin: '2rem auto', fontFamily: 'sans-serif'}}>
-        <h1>React Trace Tree — small OHCI trace</h1>
+        <h1>{title}</h1>
         <p>{result?.message?.text ?? 'Analysis trace'}. {artifacts.length} artifacts, {flows.length} thread flows.</p>
         <p>Use arrows to expand groups; select a header or step to view its source. Global declarations have no thread marker.</p>
         <div style={{height: 380, border: '1px solid #ccc'}}>

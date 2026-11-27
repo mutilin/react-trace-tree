@@ -24,6 +24,7 @@ export interface SarifRun {
     logicalLocations?: TraceLogicalLocation[];
     results?: Array<{
         message?: {text?: string};
+        properties?: {[key: string]: unknown};
         codeFlows?: {threadFlows?: TraceFlow<SarifTraceStep>[]}[];
     }>;
 }
