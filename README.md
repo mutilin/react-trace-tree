@@ -213,4 +213,12 @@ Vite still serves cached dependencies. `npm run demo:build` checks the demo's
 production bundle. On Node versions with experimental TypeScript stripping,
 run tests with `NODE_OPTIONS=--no-experimental-strip-types npm test`.
 
+### Offline demo
+
+Run `npm run demo:offline` from the repository root. It rebuilds the packages
+and writes a self-contained `demo/dist-offline/index.html` with the demo
+JavaScript, CSS, SARIF trace, and embedded source files. Copy just that HTML
+file to another machine and open it directly in a browser. No server or
+internet connection is needed. The normal `demo/dist/` build is unchanged.
+
 Copyright (c) 2026 Vadim Mutilin. Licensed under MIT; see `LICENSE`.
