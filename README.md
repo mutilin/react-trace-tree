@@ -148,6 +148,15 @@ Projected header rows contain the actual TFL in `location` and its original
 array position in `index`. Expansion keys passed to `buildThreadTraceRows`
 are `flowIndex:headerIndex`. The React component owns the expansion state.
 
+Small non-global declaration groups are displayed inline: by default, groups
+of one to three declarations omit their **Declarations** header and place
+their rows at the containing scope's indentation. They follow that scope's
+visibility; notes and assumptions do not count toward the threshold. Global,
+empty and mixed-content declaration groups keep their headers. This changes
+only the projection, not the SARIF or original TFL indexes. Set
+`declarationsThreshold` in the core projection options or on `<TraceTree>`
+to change the threshold. Set it to `0` to keep every header.
+
 The global declarations flow (`id: "global"`) is shown first during replay
 and has no gutter. With `kinds: ["threadSwitch"]` and
 `properties.targetThreadId`, the viewer follows the recorded transitions

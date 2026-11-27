@@ -131,6 +131,7 @@ export interface StepRow<T extends TraceStep = TraceStep> {
     type: 'step';
     index: number;
     location: T;
+    depth: number;
 }
 
 export type ScopedTraceRow<T extends TraceStep = TraceStep> = ScopeRow<T> | StepRow<T>;
@@ -141,6 +142,11 @@ export interface ThreadTraceRow<T extends TraceStep = TraceStep> {
     item: TraceItem<T> | ScopedTraceRow<T>;
     locations: T[];
     baseNestingLevel: number;
+}
+
+export interface TraceProjectionOptions {
+    /** Flatten non-global declaration groups up to this size (default 3; 0 disables). */
+    declarationsThreshold?: number;
 }
 
 function isSwitchRow<T extends TraceStep>({item}: ThreadTraceRow<T>): boolean {
@@ -195,7 +201,8 @@ function replayThreadRows<T extends TraceStep>(flows: TraceFlow<T>[], rows: Thre
 
 /** Build one ordered list while keeping each flow's scope and nesting independent. */
 export function buildThreadTraceRows<T extends TraceStep>(flows: TraceFlow<T>[], logicalLocations: TraceLogicalLocation[],
-    expandedScopes: ReadonlyMap<string, boolean>, expandedGroups: ReadonlySet<string>, showAll: boolean): ThreadTraceRow<T>[] {
+    expandedScopes: ReadonlyMap<string, boolean>, expandedGroups: ReadonlySet<string>, showAll: boolean,
+    options: TraceProjectionOptions = {}): ThreadTraceRow<T>[] {
     const rows = flows.map((flow, flowIndex) => {
         const locations = flow.locations ?? [];
         const scopes = parseTraceHeaders(locations);
@@ -207,7 +214,8 @@ export function buildThreadTraceRows<T extends TraceStep>(flows: TraceFlow<T>[],
         expandedGroups.forEach(key => {
             if (key.startsWith(`${flowIndex}:`)) groups.add(key.slice(`${flowIndex}:`.length));
         });
-        const items: Array<TraceItem<T> | ScopedTraceRow<T>> = scopes ? projectScopedTrace(locations, scopes, logicalLocations, expansion) :
+        const items: Array<TraceItem<T> | ScopedTraceRow<T>> = scopes
+            ? projectScopedTrace(locations, scopes, logicalLocations, expansion, {...options, flowId: flow.id}) :
             buildTraceItems(locations, showAll, groups);
         const baseNestingLevel = traceBaseNestingLevel(locations);
         return items.map(item => ({flowIndex, flowId: flow.id, item, locations, baseNestingLevel}));
@@ -255,6 +263,27 @@ function isStandaloneAnnotation(step: TraceStep): boolean {
     return step.kinds?.length === 1 && (step.kinds[0] === 'note' || step.kinds[0] === 'assumption');
 }
 
+/** Identify declaration headers omitted by the viewer, without editing the input hierarchy. */
+export function inlineDeclarationScopes(locations: TraceStep[], scopes: TraceScope[],
+    {flowId, declarationsThreshold = 3}: TraceProjectionOptions & {flowId?: string} = {}): ReadonlySet<string> {
+    const inline = new Set<string>();
+    if (flowId === 'global' || !Number.isSafeInteger(declarationsThreshold) || declarationsThreshold <= 0) return inline;
+    for (const scope of scopes) {
+        if (scope.kind !== 'declarations') continue;
+        let count = 0;
+        let index = scope.startIndex + 1;
+        for (; index < scope.endIndex; index++) {
+            const step = locations[index];
+            if (step.kinds?.includes('group')) break;
+            if (step.kinds?.includes('declaration')) {
+                if (++count > declarationsThreshold) break;
+            } else if (!isStandaloneAnnotation(step)) break;
+        }
+        if (count > 0 && index === scope.endIndex) inline.add(scope.id);
+    }
+    return inline;
+}
+
 /** Resolve relative annotations in the raw flow, before any visibility filtering. */
 export function resolveTraceSourceIndexes(locations: TraceStep[]): Array<number | undefined> {
     const targets: Array<number | undefined> = locations.map(step => {
@@ -289,7 +318,7 @@ function scopeLabel(scope: TraceScope, locations: TraceStep[]): string {
 /** Project scope occurrences and TFLs into flat visible rows without React state. */
 export function projectScopedTrace<T extends TraceStep>(
     locations: T[], scopes: TraceScope[], logicalLocations: TraceLogicalLocation[],
-    expansion: ReadonlyMap<string, boolean>,
+    expansion: ReadonlyMap<string, boolean>, options: TraceProjectionOptions & {flowId?: string} = {},
 ): ScopedTraceRow<T>[] {
     const headers = new Map<number, TraceScope[]>();
     const byId = new Map(scopes.map(scope => [scope.id, scope] as [string, TraceScope]));
@@ -297,6 +326,7 @@ export function projectScopedTrace<T extends TraceStep>(
     const showOnCollapse = new Set<string>();
     const sourcesWithVitalNotes = new Set<number>();
     const sourceIndexes = resolveTraceSourceIndexes(locations);
+    const inline = inlineDeclarationScopes(locations, scopes, options);
 
     // Bridge opens the path to relevant action headers and vital notes. When
     // manually closed, preserve those rows and their ancestor headers.
@@ -304,6 +334,7 @@ export function projectScopedTrace<T extends TraceStep>(
         if (scope) showOnCollapse.add(scope.id);
         for (let parent = includeSelf ? scope : scope && byId.get(scope.parentId || ''); parent;
             parent = byId.get(parent.parentId || '')) {
+            if (inline.has(parent.id)) continue;
             showOnCollapse.add(parent.id);
             defaultOpen.add(parent.id);
         }
@@ -317,7 +348,9 @@ export function projectScopedTrace<T extends TraceStep>(
     const notePath: TraceScope[] = [];
     for (let index = 0; index < locations.length; index++) {
         while (notePath.length && index >= notePath[notePath.length - 1].endIndex) notePath.pop();
-        notePath.push(...(headers.get(index) || []));
+        for (const scope of headers.get(index) || []) {
+            if (!inline.has(scope.id)) notePath.push(scope);
+        }
         const step = locations[index];
         if (!noteIsRelevant(step) && !isThreadSwitch(step)) continue;
         const sourceIndex = sourceIndexes[index];
@@ -333,11 +366,16 @@ export function projectScopedTrace<T extends TraceStep>(
         expansion.get(scope.id) === true && showOnCollapse.has(scope.id) && path.slice(index).every(isOpen));
     const rows: ScopedTraceRow<T>[] = [];
     const active: TraceScope[] = [];
+    let inlineEnd = 0;
     const headerStepIndexes = new Set(scopes.map(scope => scope.startIndex));
     for (let index = 0; index < locations.length; index++) {
         while (active.length && index >= active[active.length - 1].endIndex) active.pop();
         const starting = headers.get(index) || [];
         for (const scope of starting) {
+            if (inline.has(scope.id)) {
+                inlineEnd = scope.endIndex;
+                continue;
+            }
             const parentVisible = pathIsOpen(active);
             if (parentVisible || showOnCollapse.has(scope.id)) {
                 rows.push({type: 'scope', index, scope, label: scopeLabel(scope, locations),
@@ -350,8 +388,8 @@ export function projectScopedTrace<T extends TraceStep>(
         const pathOpen = pathIsOpen(active);
         const explicitlyOpen = active.some(scope => expansion.get(scope.id) === true);
         if (isThreadSwitch(locations[index]) || noteIsRelevant(locations[index]) || (pathOpen &&
-            (explicitlyOpen || sourcesWithVitalNotes.has(index) || !active.length))) {
-            rows.push({type: 'step', index, location: locations[index]});
+            (index < inlineEnd || explicitlyOpen || sourcesWithVitalNotes.has(index) || !active.length))) {
+            rows.push({type: 'step', index, location: locations[index], depth: active.length});
         }
     }
     return rows;

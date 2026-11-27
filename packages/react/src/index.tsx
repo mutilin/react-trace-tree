@@ -3,8 +3,8 @@
 
 import * as React from 'react';
 import {
-    buildThreadTraceRows, defaultTraceThreadIndex, isCollapsedTraceGroup, isThreadSwitch, parseTraceHeaders,
-    TraceFlow, TraceScope, TraceStep, ThreadTraceRow,
+    buildThreadTraceRows, defaultTraceThreadIndex, inlineDeclarationScopes, isCollapsedTraceGroup, isThreadSwitch,
+    parseTraceHeaders, TraceFlow, TraceProjectionOptions, TraceScope, TraceStep, ThreadTraceRow,
     traceImportance, traceNestingDepth,
 } from '@mutilin/trace-tree-core';
 
@@ -24,7 +24,7 @@ export interface TraceNode<T extends TraceStep> {
     stepIndex: number;
 }
 
-export interface TraceTreeProps<T extends TraceStep> {
+export interface TraceTreeProps<T extends TraceStep> extends TraceProjectionOptions {
     flows: TraceFlow<T>[];
     getStepDetails?: (step: T) => StepDetails;
     selection?: string;
@@ -116,7 +116,7 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
         const stepIndex = 'type' in item ? item.index : locations.indexOf(item);
         const key = `${flowIndex}:step:${stepIndex}`;
         const details: StepDetails = {message: step.location?.message?.text, ...this.props.getStepDetails?.(step)};
-        const depth = traceNestingDepth(step, baseNestingLevel);
+        const depth = 'type' in item ? item.depth : traceNestingDepth(step, baseNestingLevel);
         const switchStep = isThreadSwitch(step);
         const target = step.properties?.targetThreadId;
         const label = details.message ?? step.location?.message?.text ??
@@ -150,10 +150,16 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
     }
 
     render() {
-        const {flows, className} = this.props;
+        const {flows, className, declarationsThreshold} = this.props;
         const {expandedScopes, expandedGroups, showAll} = this.state;
-        const rows = buildThreadTraceRows(flows, [], expandedScopes, expandedGroups, showAll);
+        const rows = buildThreadTraceRows(flows, [], expandedScopes, expandedGroups, showAll, {declarationsThreshold});
         const scopes = flows.map(flow => parseTraceHeaders(flow.locations));
+        const expandable = scopes.map((list, index) => {
+            const flow = flows[index];
+            if (!list) return [];
+            const inline = inlineDeclarationScopes(flow.locations, list, {declarationsThreshold, flowId: flow.id});
+            return list.filter(scope => !inline.has(scope.id));
+        });
         const unimportantCount = flows.reduce((count, flow, index) => count +
             (scopes[index] ? 0 : flow.locations.filter(step => !isThreadSwitch(step) &&
                 traceImportance(step) === 'unimportant').length), 0);
@@ -161,15 +167,15 @@ export class TraceTree<T extends TraceStep> extends React.Component<TraceTreePro
         return <div className={`rtt-tree${className ? ` ${className}` : ''}`}>
             <div className="rtt-toolbar">
                 <span>{visibleSteps} visible steps across {flows.length} threads</span>
-                {scopes.some(Boolean) && <>
+                {expandable.some(list => list.length > 0) && <>
                     <button type="button" onClick={() => {
                         const all = new Map(expandedScopes);
-                        scopes.forEach((list, flowIndex) => list?.forEach(scope => all.set(`${flowIndex}:${scope.id}`, true)));
+                        expandable.forEach((list, flowIndex) => list.forEach(scope => all.set(`${flowIndex}:${scope.id}`, true)));
                         this.setState({expandedScopes: all});
                     }}>Expand all</button>
                     <button type="button" onClick={() => {
                         const all = new Map(expandedScopes);
-                        scopes.forEach((list, flowIndex) => list?.forEach(scope => all.set(`${flowIndex}:${scope.id}`, false)));
+                        expandable.forEach((list, flowIndex) => list.forEach(scope => all.set(`${flowIndex}:${scope.id}`, false)));
                         this.setState({expandedScopes: all, selectedKey: undefined});
                     }}>Collapse all</button>
                 </>}

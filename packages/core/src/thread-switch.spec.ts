@@ -16,7 +16,7 @@ describe('Klever thread switches', () => {
         const expansion = new Map<string, boolean>();
         flows.forEach((flow, flowIndex) => parseTraceHeaders(flow.locations)!
             .forEach(scope => expansion.set(`${flowIndex}:${scope.id}`, true)));
-        const rows = buildThreadTraceRows(flows, [], expansion, new Set(), false);
+        const rows = buildThreadTraceRows(flows, [], expansion, new Set(), false, {declarationsThreshold: 0});
         const ranges = [[0, 0, 2], [1, 0, 7], [2, 0, 5], [3, 0, 5], [2, 5, 12]];
         const expected = ranges.flatMap(([flow, start, end]) =>
             flows[flow].locations.slice(start, end).map((_, offset) => [flow, start + offset]));

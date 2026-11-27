@@ -18,6 +18,41 @@ function visible(locations: TraceStep[], expansion = new Map<string, boolean>())
 }
 
 describe('Trace core', () => {
+    it('flattens small local declaration groups without changing raw steps, indexes or annotation links', () => {
+        const declaration: TraceStep = {...step('unimportant', 2), kinds: ['declaration']};
+        const locations = [
+            header('function', 0), header('declarations', 1),
+            {...step('important', 2), kinds: ['note'], properties: {noteLevel: 1}},
+            declaration, declaration, declaration,
+            header('declarations', 1), declaration, declaration, declaration, declaration,
+        ];
+        const before = JSON.stringify(locations);
+        const scopes = parseTraceHeaders(locations)!;
+        const project = (threshold?: number, parentOpen?: boolean) => projectScopedTrace(locations, scopes, [],
+            parentOpen === undefined ? new Map() : new Map([['0', parentOpen]]), {declarationsThreshold: threshold});
+        assert.deepStrictEqual(project().map(row => [row.type, row.index, row.depth]),
+            [['scope', 0, 0], ['step', 2, 1], ['step', 3, 1], ['step', 4, 1], ['step', 5, 1], ['scope', 6, 1]]);
+        assert.strictEqual(project()[2].location, declaration);
+        assert.deepStrictEqual(project(undefined, false).map(row => row.index), [0, 2]);
+        for (const threshold of [0, 2]) {
+            assert.ok(project(threshold).some(row => row.type === 'scope' && row.index === 1));
+        }
+        assert.ok(!project(4).some(row => row.type === 'scope' && row.index === 6));
+        assert.strictEqual(JSON.stringify(locations), before);
+    });
+
+    it('keeps global, empty and mixed declaration groups', () => {
+        const declaration: TraceStep = {...step('unimportant', 1), kinds: ['declaration']};
+        const flows: TraceFlow[] = [
+            {id: 'global', locations: [header('declarations', 0), declaration]},
+            {id: '1', locations: [header('declarations', 0), header('declarations', 0), declaration,
+                step('unimportant', 1)]},
+        ];
+        const rows = buildThreadTraceRows(flows, [], new Map(), new Set(), false, {declarationsThreshold: 5});
+        assert.deepStrictEqual(rows.map(row => [row.flowId, 'type' in row.item ? row.item.type : undefined]),
+            [['global', 'scope'], ['1', 'scope'], ['1', 'scope']]);
+    });
+
     it('shows threads in order with independent indentation', () => {
         const flows: TraceFlow[] = [
             {id: 'global', locations: [step('important', 0)]},

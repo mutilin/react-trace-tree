@@ -37,8 +37,8 @@ describe('Small OHCI SARIF projection', () => {
         const before = JSON.stringify(sarif);
         const rows = buildThreadTraceRows(flows, logicalLocations, new Map(), new Set(), false);
         assert.deepStrictEqual(rows.map(row => `${row.flowIndex}:${'type' in row.item ? row.item.type : 'flat'}:${'index' in row.item ? row.item.index : '?'}`), [
-            '0:scope:0', '1:scope:0', '1:scope:1', '1:scope:3', '1:step:7', '2:scope:0', '2:scope:1', '2:scope:3', '2:scope:4',
-            '2:step:6', '2:scope:7', '2:step:9', '2:step:10', '2:scope:12', '2:scope:13', '2:step:17', '2:step:18',
+            '0:scope:0', '1:scope:0', '1:step:2', '1:scope:3', '1:step:7', '2:scope:0', '2:step:2', '2:scope:3', '2:scope:4',
+            '2:step:6', '2:step:8', '2:step:9', '2:step:10', '2:scope:12', '2:step:14', '2:step:17', '2:step:18',
         ]);
         for (const row of rows) {
             assert.ok('index' in row.item);
@@ -55,7 +55,7 @@ describe('Small OHCI SARIF projection', () => {
             .filter(row => row.flowIndex === 2).map(row => 'index' in row.item ? row.item.index : -1);
         assert.deepStrictEqual(visible(new Map([['2:0', false]])), [0, 3, 4, 6, 9, 12, 17]);
         assert.deepStrictEqual(visible(new Map([['2:0', false], ['2:4', true]])),
-            [0, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18]);
+            [0, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18]);
     });
 
     it('expands every original TFL exactly once with independent flow-local IDs', () => {
@@ -63,7 +63,7 @@ describe('Small OHCI SARIF projection', () => {
         const expansion = new Map<string, boolean>();
         flows.forEach((flow, flowIndex) => parseTraceHeaders(flow.locations)!
             .forEach(scope => expansion.set(`${flowIndex}:${scope.id}`, true)));
-        const rows = buildThreadTraceRows(flows, [], expansion, new Set(), false);
+        const rows = buildThreadTraceRows(flows, [], expansion, new Set(), false, {declarationsThreshold: 0});
         assert.strictEqual(rows.length, 29);
         flows.forEach((flow, flowIndex) => {
             assert.deepStrictEqual(rows.filter(row => row.flowIndex === flowIndex)

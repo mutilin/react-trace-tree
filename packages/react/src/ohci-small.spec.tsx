@@ -37,7 +37,9 @@ describe('Small OHCI SARIF React integration', () => {
                 assert.strictEqual(view.root.findAllByProps({'aria-label': label}).length, 1);
             }
             assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 6: Probe entry detail'}).length, 0);
-            assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 9: Clock starts disabled'}).length, 0);
+            assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 8: Declarations'}).length, 0);
+            const declaration = view.root.findByProps({'aria-label': 'Step 9: Clock starts disabled'});
+            assert.strictEqual(declaration.findByProps({className: 'rtt-indent'}).props.style.width, 48);
             assert.strictEqual(view.root.findByProps({className: 'rtt-toolbar'}).findByType('span').children.join(''),
                 '17 visible steps across 3 threads');
         } finally { view.unmount(); }
@@ -55,7 +57,7 @@ describe('Small OHCI SARIF React integration', () => {
             toolbar(view, 'Expand all');
             assert.strictEqual(selected.length, 1); // Disclosure never activates a source location.
             assert.strictEqual(view.root.findByProps({className: 'rtt-toolbar'}).findByType('span').children.join(''),
-                '29 visible steps across 3 threads');
+                '25 visible steps across 3 threads');
             click('Step 9: Clock starts disabled');
             click('Step 19: __VERIFIER_error();');
             assert.deepStrictEqual(selected.map(item => [item.flowIndex, item.stepIndex]), [[2, 4], [2, 8], [2, 18]]);
@@ -72,6 +74,15 @@ describe('Small OHCI SARIF React integration', () => {
             ]);
             assert.deepStrictEqual(selected[1].step.kinds, ['declaration', 'note']);
             assert.strictEqual(selected[1].step.location.physicalLocation!.region.snippet!.text, 'int clock = 0;');
+        } finally { view.unmount(); }
+    });
+
+    it('keeps small declaration headers when flattening is disabled', () => {
+        const {flows} = loadOhci();
+        const view = renderer.create(<TraceTree flows={flows} getStepDetails={details} declarationsThreshold={0} />);
+        try {
+            assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 8: Declarations'}).length, 1);
+            assert.strictEqual(view.root.findAllByProps({'aria-label': 'Step 9: Clock starts disabled'}).length, 0);
         } finally { view.unmount(); }
     });
 
